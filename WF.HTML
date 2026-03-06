@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Focus Tracker - Core</title>
+    <title>WorkingFLOW</title>
     <!-- Bibliotecas de IA (TensorFlow e COCO-SSD) -->
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
     <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
@@ -167,7 +167,7 @@
                 updateStatusUI('Celular Detectado', 'text-red-500', 'border-red-500/30');
             } else if (foundPerson) {
                 // Se o topo da cabeça (Y) descer abaixo de 140px
-                if (personBox[1] > 140) {
+                if (personBox[1] > 280) {
                     currentState = 'distracted';
                     updateStatusUI('Olhando para baixo', 'text-orange-500', 'border-orange-500/30');
                 } else {
