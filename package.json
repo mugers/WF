@@ -1,0 +1,25 @@
+{
+  "name": "focus-core-ai",
+  "version": "1.0.0",
+  "description": "Monitoramento de produtividade com IA",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder"
+  },
+  "build": {
+    "appId": "com.murilo.focuscore",
+    "productName": "FocusCoreAI",
+    "win": {
+      "target": "portable",
+      "icon": "icon.png"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  }
+}

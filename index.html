@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="pt-pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WorkFLOW</title>
+    <!-- IA para Deteção de Objetos e Postura -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <!-- IA para Deteção Facial -->
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #0f172a; color: #f8fafc; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+        .video-wrapper { position: relative; display: inline-block; overflow: hidden; border-radius: 1.5rem; }
+        video, canvas { transform: scaleX(-1); border-radius: 1.5rem; }
+        canvas { position: absolute; top: 0; left: 0; pointer-events: none; }
+        .nav-btn.active { background-color: #3b82f6; color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        /* Animação do Scanner Facial */
+        .scanner-line {
+            position: absolute; width: 100%; height: 4px; background: rgba(59, 130, 246, 0.8);
+            box-shadow: 0 0 20px rgba(59, 130, 246, 0.8); top: 0; left: 0;
+            animation: scan 2s infinite linear alternate; display: none; z-index: 30;
+        }
+        @keyframes scan { 0% { top: 0; } 100% { top: 100%; } }
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen flex flex-col items-center justify-center">
+
+    <!-- ECRÃ 1: CARREGAMENTO GLOBAL -->
+    <div id="view-loader" class="flex flex-col items-center justify-center w-full h-full absolute inset-0 bg-slate-900 z-50">
+        <div class="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-6"></div>
+        <h2 class="text-2xl font-black tracking-widest uppercase italic text-white">Carregando Motores Neurais</h2>
+        <p id="loader-text" class="text-slate-500 mt-2 font-bold text-sm">A transferir modelos de visão...</p>
+    </div>
+
+    <!-- ECRÃ 2: LOGIN BIOMÉTRICO -->
+    <div id="view-login" class="hidden flex-col items-center justify-center w-full max-w-3xl mx-auto">
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-black text-blue-500 tracking-tighter italic uppercase">WorkFLOW <span class="text-white">ID</span></h1>
+            <p class="text-slate-400 mt-2">Autenticação Biométrica Local</p>
+        </div>
+
+        <div class="video-wrapper w-full max-w-lg aspect-video bg-black border-4 border-slate-800 shadow-2xl relative mb-8">
+            <video id="login-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+            <div id="scanner-line" class="scanner-line"></div>
+            <!-- Overlay Info -->
+            <div class="absolute bottom-4 left-4 z-40 bg-black/60 px-3 py-1 rounded text-[10px] font-bold text-blue-400 border border-white/10">
+                ENGINE: FACE-API.JS (TINY)
+            </div>
+        </div>
+
+        <div id="login-controls" class="flex flex-col items-center w-full max-w-md gap-4">
+            <button id="btn-scan" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-2xl tracking-widest uppercase transition-all shadow-xl shadow-blue-900/20 active:scale-95">
+                Iniciar Verificação Facial
+            </button>
+            <p id="login-msg" class="text-slate-500 text-sm font-bold text-center h-6"></p>
+        </div>
+
+        <!-- Formulário para Novo Utilizador -->
+        <div id="register-form" class="hidden flex-col items-center w-full max-w-md gap-4 bg-slate-800/50 p-6 rounded-3xl border border-slate-700 mt-4">
+            <p class="text-yellow-500 font-bold text-sm">Rosto não reconhecido. Novo perfil detetado!</p>
+            <input type="text" id="new-username" placeholder="Digite o seu nome..." class="w-full bg-slate-900 border border-slate-700 text-white px-4 py-3 rounded-xl focus:outline-none focus:border-blue-500 text-center font-bold">
+            <button id="btn-register" class="w-full bg-green-600 hover:bg-green-500 text-white font-black py-3 rounded-xl tracking-widest uppercase transition-all">
+                Criar Perfil & Entrar
+            </button>
+        </div>
+    </div>
+
+    <!-- ECRÃ 3: APP PRINCIPAL (O SEU DASHBOARD V1.2.4) -->
+    <div id="view-app" class="hidden w-full max-w-6xl mx-auto">
+        
+        <header class="flex flex-col md:flex-row justify-between items-center mb-8 border-b border-slate-800 pb-6 gap-6">
+            <div>
+                <h1 class="text-3xl font-black text-blue-500 tracking-tighter italic">WorkFLOW <span class="text-slate-600 text-sm font-normal"></span></h1>
+                <p class="text-slate-500 text-xs font-bold uppercase tracking-widest mt-1">Sessão Ativa: <span id="current-user-name" class="text-white">...</span></p>
+            </div>
+            
+            <nav class="flex gap-2 bg-slate-900 p-1.5 rounded-2xl border border-slate-800">
+                <button id="tab-monitor" class="nav-btn active px-6 py-2 rounded-xl font-bold text-sm transition-all">Monitor</button>
+                <button id="tab-analysis" class="nav-btn px-6 py-2 rounded-xl font-bold text-sm transition-all text-slate-400 hover:text-white">Análise</button>
+            </nav>
+
+            <button id="btn-logout" class="bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20 px-6 py-2 rounded-xl font-bold text-sm transition-all">
+                Terminar Sessão
+            </button>
+        </header>
+
+        <!-- SECÇÃO MONITORAMENTO -->
+        <div id="section-monitor" class="tab-content active">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div class="lg:col-span-4 space-y-6">
+                    <div class="bg-slate-900 p-8 rounded-[2rem] border border-slate-800 shadow-xl text-center">
+                        <h3 class="text-slate-500 text-sm font-black uppercase mb-8 tracking-widest italic border-b border-slate-800/50 pb-4">Progresso Diário</h3>
+                        <div class="space-y-10">
+                            <div class="flex flex-col items-center">
+                                <span class="text-green-500 text-xs font-black uppercase tracking-widest mb-2">Produtivo</span>
+                                <div id="timer-work" class="text-6xl font-mono font-black text-white tracking-tighter">00:00:00</div>
+                            </div>
+                            <div class="pt-8 border-t border-slate-800 flex flex-col items-center">
+                                <span class="text-red-500 text-xs font-black uppercase tracking-widest mb-2">Procrastinado</span>
+                                <div id="timer-distracted" class="text-5xl font-mono font-black text-slate-500 tracking-tighter">00:00:00</div>
+                            </div>
+                            <div class="pt-6 border-t border-slate-800 flex flex-col items-center">
+                                <span class="text-slate-500 text-[10px] font-bold uppercase tracking-wider mb-1">Tempo Ausente</span>
+                                <div id="timer-away" class="text-2xl font-mono font-bold text-slate-600 tracking-tight">00:00:00</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="status-card" class="bg-slate-900 p-6 rounded-3xl border border-slate-800 text-center transition-all">
+                        <div id="status-text" class="text-xl font-black text-slate-400 italic uppercase tracking-tighter">Standby</div>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-8">
+                    <div class="video-wrapper bg-black w-full aspect-video flex items-center justify-center border-4 border-slate-900 shadow-2xl relative">
+                        <video id="app-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                        <canvas id="app-canvas"></canvas>
+                        <div id="auto-logout-warning" class="hidden absolute inset-0 bg-red-900/80 z-40 flex-col items-center justify-center backdrop-blur-sm">
+                            <h2 class="text-4xl font-black text-white uppercase tracking-tighter mb-2">Inatividade Detetada</h2>
+                            <p class="text-white/80 font-bold">Logout automático em breve devido à ausência prolongada.</p>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex justify-between">
+                        <p class="text-[10px] text-slate-500 uppercase font-bold tracking-widest">Motor: COCO-SSD (Objetos)</p>
+                        <button id="mainBtn" class="bg-blue-600 hover:bg-blue-500 px-6 py-2 rounded-lg font-bold text-sm text-white transition-all shadow-lg">
+                            INICIAR RASTREIO
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SECÇÃO ANÁLISE -->
+        <div id="section-analysis" class="tab-content">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
+                <div class="bg-blue-600/10 border border-blue-500/20 p-8 rounded-[2rem] text-center shadow-lg">
+                    <span class="text-blue-400 text-xs font-black uppercase tracking-widest mb-2 block">Semana (Foco)</span>
+                    <div id="week-total" class="text-4xl font-black tracking-tighter text-white">0h 0m</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 p-8 rounded-[2rem] text-center shadow-lg">
+                    <span class="text-slate-500 text-xs font-black uppercase tracking-widest mb-2 block">Mês (Foco)</span>
+                    <div id="month-total" class="text-4xl font-black tracking-tighter text-slate-300">0h 0m</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 p-8 rounded-[2rem] text-center shadow-lg">
+                    <span class="text-slate-500 text-xs font-black uppercase tracking-widest mb-2 block">Total Ausente</span>
+                    <div id="away-total" class="text-4xl font-black tracking-tighter text-slate-500">0h 0m</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 p-8 rounded-[2rem] text-center shadow-lg">
+                    <span class="text-slate-400 text-xs font-black uppercase tracking-widest mb-2 block">Eficiência</span>
+                    <div id="avg-efficiency" class="text-4xl font-black tracking-tighter text-blue-500">0%</div>
+                </div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 p-8 rounded-[2.5rem]">
+                <h3 class="text-white font-bold mb-8 text-sm uppercase tracking-widest text-center border-b border-slate-800 pb-4">Comparativo Semanal</h3>
+                <div id="history-chart" class="flex items-end gap-6 h-48 border-b border-slate-800 pb-2 px-4"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- ELEMENTOS DOM ---
+        const viewLoader = document.getElementById('view-loader');
+        const viewLogin = document.getElementById('view-login');
+        const viewApp = document.getElementById('view-app');
+        
+        const loginVideo = document.getElementById('login-video');
+        const btnScan = document.getElementById('btn-scan');
+        const scannerLine = document.getElementById('scanner-line');
+        const loginMsg = document.getElementById('login-msg');
+        const registerForm = document.getElementById('register-form');
+        const btnRegister = document.getElementById('btn-register');
+        const newUsernameInput = document.getElementById('new-username');
+        
+        const appVideo = document.getElementById('app-video');
+        const appCanvas = document.getElementById('app-canvas');
+        const ctx = appCanvas.getContext('2d');
+        const mainBtn = document.getElementById('mainBtn');
+        const btnLogout = document.getElementById('btn-logout');
+        const currentUserNameEl = document.getElementById('current-user-name');
+        const autoLogoutWarning = document.getElementById('auto-logout-warning');
+
+        // --- ESTADO GLOBAL ---
+        let cocoModel;
+        let isAppRunning = false;
+        let lastTimestamp = Date.now();
+        let stats = { work: 0, distracted: 0, away: 0 };
+        let currentUser = null; // { name: "Murilo", descriptor: [...] }
+        let tempDescriptor = null; // Guarda a face enquanto regista
+        let continuousAwaySeconds = 0; // Para o auto-logout de 10 min
+
+        const AUTO_LOGOUT_LIMIT = 600; // 10 minutos (600 segundos)
+
+        // --- FUNÇÕES DE PERSISTÊNCIA (MULTIUSUÁRIO) ---
+        // Retorna todos os utilizadores salvos
+        function getSavedUsers() {
+            const usersJson = localStorage.getItem('focus_users_v2');
+            return usersJson ? JSON.parse(usersJson) : [];
+        }
+
+        // Guarda novo utilizador
+        function saveNewUser(name, descriptorArray) {
+            const users = getSavedUsers();
+            const newUser = { name: name, descriptor: descriptorArray };
+            users.push(newUser);
+            localStorage.setItem('focus_users_v2', JSON.stringify(users));
+            return newUser;
+        }
+
+        // Chave de dados diária baseada no utilizador
+        function getDayKey(date = new Date(), username = currentUser.name) {
+            return `focus_stats_${username}_${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+        }
+
+        function saveStats() {
+            if(!currentUser) return;
+            localStorage.setItem(getDayKey(), JSON.stringify(stats));
+        }
+
+        function loadTodayStats() {
+            const saved = localStorage.getItem(getDayKey());
+            if (saved) {
+                stats = JSON.parse(saved);
+                if (stats.away === undefined) stats.away = 0;
+            } else {
+                stats = { work: 0, distracted: 0, away: 0 }; // Reseta se for dia novo
+            }
+            updateTimers();
+        }
+
+        // Distância Euclidiana para comparar faces (Quanto menor, mais parecido. Limite ~0.5)
+        function getFaceDistance(desc1, desc2) {
+            let sum = 0;
+            for (let i = 0; i < desc1.length; i++) {
+                sum += Math.pow(desc1[i] - desc2[i], 2);
+            }
+            return Math.sqrt(sum);
+        }
+
+        // --- INICIALIZAÇÃO DE MODELOS ---
+        async function initAllModels() {
+            try {
+                // Carrega COCO-SSD
+                document.getElementById('loader-text').innerText = "Carregando COCO-SSD (Objetos)...";
+                cocoModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+                
+                // Carrega Face-API (Usando CDN do Vladmandic fork para estabilidade)
+                document.getElementById('loader-text').innerText = "Carregando Face-API (Biometria)...";
+                const modelUrl = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model';
+                await faceapi.nets.tinyFaceDetector.loadFromUri(modelUrl);
+                await faceapi.nets.faceLandmark68Net.loadFromUri(modelUrl);
+                await faceapi.nets.faceRecognitionNet.loadFromUri(modelUrl);
+
+                // Concluiu! Vai para a tela de Login
+                viewLoader.classList.add('hidden');
+                viewLogin.classList.remove('hidden');
+                viewLogin.classList.add('flex');
+                
+                await startVideo(loginVideo);
+
+            } catch (err) {
+                console.error("Erro ao inicializar:", err);
+                document.getElementById('loader-text').innerText = "ERRO: Verifique a ligação à internet.";
+                document.getElementById('loader-text').classList.add('text-red-500');
+            }
+        }
+
+        async function startVideo(videoElement) {
+            try {
+                // Para qualquer stream existente antes de pedir nova (Gestão de recursos)
+                if (videoElement.srcObject) {
+                    videoElement.srcObject.getTracks().forEach(track => track.stop());
+                }
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+                videoElement.srcObject = stream;
+                return new Promise(resolve => videoElement.onloadedmetadata = resolve);
+            } catch (e) {
+                console.error("Erro de câmara:", e);
+                alert("Por favor, permita o acesso à câmara.");
+            }
+        }
+
+        // --- LÓGICA DE LOGIN (BIOMETRIA) ---
+        btnScan.addEventListener('click', async () => {
+            btnScan.disabled = true;
+            scannerLine.style.display = 'block';
+            loginMsg.innerText = "A analisar geometria facial...";
+            loginMsg.className = "text-blue-500 text-sm font-bold text-center h-6 animate-pulse";
+            registerForm.classList.add('hidden');
+
+            try {
+                // Tira uma "fotografia" mental do rosto
+                const detection = await faceapi.detectSingleFace(loginVideo, new faceapi.TinyFaceDetectorOptions())
+                                               .withFaceLandmarks()
+                                               .withFaceDescriptor();
+
+                scannerLine.style.display = 'none';
+
+                if (!detection) {
+                    loginMsg.innerText = "Rosto não detetado. Olhe diretamente para a câmara.";
+                    loginMsg.className = "text-red-500 text-sm font-bold text-center h-6";
+                    btnScan.disabled = false;
+                    return;
+                }
+
+                // Transforma o descritor (Float32Array) num Array comum para podermos guardar no JSON
+                const currentDescriptor = Array.from(detection.descriptor);
+                const savedUsers = getSavedUsers();
+                let bestMatch = null;
+                let minDistance = 0.55; // Limiar de aceitação. Abaixo de 0.55 é a mesma pessoa.
+
+                // Procura na base de dados local
+                for (const user of savedUsers) {
+                    const distance = getFaceDistance(currentDescriptor, user.descriptor);
+                    if (distance < minDistance) {
+                        minDistance = distance;
+                        bestMatch = user;
+                    }
+                }
+
+                if (bestMatch) {
+                    // LOGIN SUCESSO
+                    loginMsg.innerText = `Bem-vindo de volta, ${bestMatch.name}!`;
+                    loginMsg.className = "text-green-500 text-sm font-black text-center h-6";
+                    setTimeout(() => startMainSession(bestMatch), 1000);
+                } else {
+                    // NOVO UTILIZADOR
+                    loginMsg.innerText = "Identidade desconhecida. Registe-se abaixo.";
+                    loginMsg.className = "text-yellow-500 text-sm font-bold text-center h-6";
+                    tempDescriptor = currentDescriptor; // Guarda temporariamente para o registo
+                    registerForm.classList.remove('hidden');
+                    registerForm.classList.add('flex');
+                    btnScan.innerText = "Tentar Novamente";
+                    btnScan.disabled = false;
+                }
+
+            } catch (e) {
+                console.error("Erro no scan:", e);
+                scannerLine.style.display = 'none';
+                btnScan.disabled = false;
+            }
+        });
+
+        // Registo de novo perfil
+        btnRegister.addEventListener('click', () => {
+            const name = newUsernameInput.value.trim();
+            if (name.length < 2) {
+                alert("Por favor, insira um nome válido.");
+                return;
+            }
+            if (!tempDescriptor) return;
+
+            const newUser = saveNewUser(name, tempDescriptor);
+            startMainSession(newUser);
+        });
+
+        // --- TRANSIÇÃO PARA A APP PRINCIPAL ---
+        async function startMainSession(user) {
+            currentUser = user;
+            currentUserNameEl.innerText = user.name;
+            
+            // Troca de ecrãs
+            viewLogin.classList.remove('flex');
+            viewLogin.classList.add('hidden');
+            
+            // Para o vídeo do login e transfere para a app
+            if (loginVideo.srcObject) loginVideo.srcObject.getTracks().forEach(t => t.stop());
+            await startVideo(appVideo);
+            
+            viewApp.classList.remove('hidden');
+            
+            // Carrega os dados específicos deste utilizador
+            loadTodayStats();
+            calculateHistory();
+            
+            // Reseta contadores de ausência
+            continuousAwaySeconds = 0;
+            autoLogoutWarning.classList.add('hidden');
+            autoLogoutWarning.classList.remove('flex');
+        }
+
+        // --- CORE: IA DE PRODUTIVIDADE E AUTO-LOGOUT ---
+        async function detectLoop() {
+            if (!isAppRunning || !currentUser) return;
+
+            const now = Date.now();
+            const delta = (now - lastTimestamp) / 1000;
+            lastTimestamp = now;
+
+            appCanvas.width = appVideo.videoWidth;
+            appCanvas.height = appVideo.videoHeight;
+
+            // Usa apenas o COCO-SSD (Leve e rápido)
+            const predictions = await cocoModel.detect(appVideo);
+            ctx.clearRect(0, 0, appCanvas.width, appCanvas.height);
+            
+            let foundPerson = false;
+            let foundPhone = false;
+            let personBox = null;
+
+            predictions.forEach(p => {
+                if (p.class === 'person' || p.class === 'cell phone') {
+                    const [x, y, w, h] = p.bbox;
+                    ctx.strokeStyle = p.class === 'person' ? '#3b82f6' : '#ef4444';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(x, y, w, h);
+                    if (p.class === 'person') { foundPerson = true; personBox = p.bbox; }
+                    if (p.class === 'cell phone') foundPhone = true;
+                }
+            });
+
+            let currentState = 'away';
+            if (foundPhone) {
+                currentState = 'distracted';
+                updateStatusUI('Telemóvel Detetado', 'text-red-500');
+            } else if (foundPerson) {
+                if (personBox[1] > 140) {
+                    currentState = 'distracted';
+                    updateStatusUI('Olhar para Baixo', 'text-orange-500');
+                } else {
+                    currentState = 'work';
+                    updateStatusUI('Foco Ativo', 'text-green-500');
+                }
+            } else {
+                currentState = 'away';
+                updateStatusUI('Posto Ausente', 'text-slate-500');
+            }
+
+            // GESTÃO DO AUTO-LOGOUT (10 Minutos)
+            if (currentState === 'away') {
+                continuousAwaySeconds += delta;
+                
+                // Aviso visual nos últimos 30 segundos
+                if (continuousAwaySeconds > AUTO_LOGOUT_LIMIT - 30) {
+                    autoLogoutWarning.classList.remove('hidden');
+                    autoLogoutWarning.classList.add('flex');
+                }
+
+                if (continuousAwaySeconds >= AUTO_LOGOUT_LIMIT) {
+                    handleLogout(true); // Faz logout por ausência
+                    return; // Para o loop
+                }
+            } else {
+                continuousAwaySeconds = 0; // Reseta se a pessoa voltar
+                autoLogoutWarning.classList.add('hidden');
+                autoLogoutWarning.classList.remove('flex');
+            }
+
+            stats[currentState] += delta;
+            updateTimers();
+
+            if (Math.floor(stats.work + stats.distracted + stats.away) % 10 === 0) {
+                saveStats();
+            }
+
+            requestAnimationFrame(detectLoop);
+        }
+
+        // --- FUNÇÕES AUXILIARES DE INTERFACE E LOGOUT ---
+        function formatHMS(totalSeconds) {
+            const h = Math.floor(totalSeconds / 3600);
+            const m = Math.floor((totalSeconds % 3600) / 60);
+            const s = Math.floor(totalSeconds % 60);
+            return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+        }
+        function formatDuration(seconds) {
+            const h = Math.floor(seconds / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            return `${h}h ${m}m`;
+        }
+        function updateStatusUI(text, colorClass) {
+            document.getElementById('status-text').innerText = text;
+            document.getElementById('status-text').className = `text-xl font-black mt-1 uppercase italic ${colorClass}`;
+        }
+        function updateTimers() {
+            document.getElementById('timer-work').innerText = formatHMS(stats.work);
+            document.getElementById('timer-distracted').innerText = formatHMS(stats.distracted);
+            document.getElementById('timer-away').innerText = formatHMS(stats.away);
+        }
+
+        async function handleLogout(isAuto = false) {
+            isAppRunning = false;
+            saveStats(); // Salva antes de sair
+            
+            // Para câmara da app e volta para o ecrã de login
+            if (appVideo.srcObject) appVideo.srcObject.getTracks().forEach(t => t.stop());
+            
+            viewApp.classList.add('hidden');
+            viewLogin.classList.remove('hidden');
+            viewLogin.classList.add('flex');
+            
+            // Reseta a interface do login
+            currentUser = null;
+            tempDescriptor = null;
+            btnScan.innerText = "Iniciar Verificação Facial";
+            btnScan.disabled = false;
+            loginMsg.innerText = isAuto ? "Sessão terminada por inatividade (10 min)." : "Sessão terminada com segurança.";
+            loginMsg.className = isAuto ? "text-yellow-500 text-sm font-bold text-center h-6" : "text-slate-500 text-sm font-bold text-center h-6";
+            registerForm.classList.add('hidden');
+            registerForm.classList.remove('flex');
+            newUsernameInput.value = '';
+            
+            mainBtn.innerText = "INICIAR RASTREIO";
+            mainBtn.classList.replace('bg-red-600', 'bg-blue-600');
+            updateStatusUI('STANDBY', 'text-slate-500');
+            
+            await startVideo(loginVideo); // Liga a câmara do scanner novamente
+        }
+
+        btnLogout.addEventListener('click', () => handleLogout(false));
+
+        mainBtn.addEventListener('click', () => {
+            if (!isAppRunning) {
+                isAppRunning = true;
+                lastTimestamp = Date.now();
+                continuousAwaySeconds = 0;
+                mainBtn.innerText = "PAUSAR RASTREIO";
+                mainBtn.classList.replace('bg-blue-600', 'bg-red-600');
+                detectLoop();
+            } else {
+                isAppRunning = false;
+                saveStats();
+                mainBtn.innerText = "INICIAR RASTREIO";
+                mainBtn.classList.replace('bg-red-600', 'bg-blue-600');
+                updateStatusUI('PAUSADO', 'text-slate-500');
+            }
+        });
+
+        // --- CÁLCULO DE DASHBOARD (MULTIUSUÁRIO) ---
+        function calculateHistory() {
+            if(!currentUser) return;
+            const historyChart = document.getElementById('history-chart');
+            const weekTotalEl = document.getElementById('week-total');
+            const monthTotalEl = document.getElementById('month-total');
+            const awayTotalEl = document.getElementById('away-total');
+            const avgEfficiencyEl = document.getElementById('avg-efficiency');
+
+            let weeklySeconds = 0, monthlySeconds = 0, weeklyAwaySeconds = 0;
+            let totalFocusForEfficiency = 0, totalDistractForEfficiency = 0;
+            let chartHTML = '';
+            const today = new Date();
+
+            for (let i = 6; i >= 0; i--) {
+                const targetDate = new Date();
+                targetDate.setDate(today.getDate() - i);
+                const dayKey = getDayKey(targetDate); // Puxa dados ESPECÍFICOS deste utilizador
+                const dayData = JSON.parse(localStorage.getItem(dayKey) || '{"work":0, "distracted":0, "away":0}');
+                
+                weeklySeconds += dayData.work;
+                weeklyAwaySeconds += (dayData.away || 0);
+                totalFocusForEfficiency += dayData.work;
+                totalDistractForEfficiency += dayData.distracted;
+
+                let heightPercent = (dayData.work / 3600) * 100;
+                if (dayData.work > 0 && heightPercent < 5) heightPercent = 5;
+                if (heightPercent > 100) heightPercent = 100;
+
+                chartHTML += `
+                    <div class="flex-1 flex flex-col items-center group relative h-full justify-end">
+                        <div class="w-full bg-blue-600 rounded-t-xl transition-all duration-700 hover:bg-blue-400" style="height: ${heightPercent}%"></div>
+                        <span class="text-[10px] text-slate-500 mt-3 font-black uppercase tracking-tighter">${targetDate.getDate()}/${targetDate.getMonth()+1}</span>
+                    </div>
+                `;
+            }
+            for (let i = 0; i < 30; i++) {
+                const targetDate = new Date();
+                targetDate.setDate(today.getDate() - i);
+                const dayKey = getDayKey(targetDate);
+                const dayData = JSON.parse(localStorage.getItem(dayKey) || '{"work":0}');
+                monthlySeconds += dayData.work;
+            }
+
+            weekTotalEl.innerText = formatDuration(weeklySeconds);
+            monthTotalEl.innerText = formatDuration(monthlySeconds);
+            awayTotalEl.innerText = formatDuration(weeklyAwaySeconds);
+            
+            const efficiency = (totalFocusForEfficiency + totalDistractForEfficiency > 0)
+                ? Math.round((totalFocusForEfficiency / (totalFocusForEfficiency + totalDistractForEfficiency)) * 100) : 0;
+            avgEfficiencyEl.innerText = `${efficiency}%`;
+            historyChart.innerHTML = chartHTML;
+        }
+
+        // --- SISTEMA DE ABAS ---
+        document.getElementById('tab-monitor').onclick = () => switchTab('section-monitor', 'tab-monitor');
+        document.getElementById('tab-analysis').onclick = () => {
+            switchTab('section-analysis', 'tab-analysis');
+            calculateHistory();
+        };
+
+        function switchTab(sectionId, btnId) {
+            document.querySelectorAll('.tab-content').forEach(s => s.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(b => {
+                b.classList.remove('active');
+                b.classList.add('text-slate-400');
+            });
+            document.getElementById(sectionId).classList.add('active');
+            const activeBtn = document.getElementById(btnId);
+            activeBtn.classList.add('active');
+            activeBtn.classList.remove('text-slate-400');
+        }
+
+        // COMEÇA TUDO
+        initAllModels();
+    </script>
+</body>
+</html>
